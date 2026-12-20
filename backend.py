@@ -11,11 +11,11 @@ from typing import TypedDict, Annotated
 import operator
 import uuid
 
-import psycopg
-from psycopg.rows import dict_row
+import sqlite3
+from langgraph.checkpoint.sqlite import SqliteSaver
 
 from langgraph.graph import StateGraph, START, END
-from langgraph.checkpoint.postgres import PostgresSaver
+
 from langchain_core.messages import (
     AnyMessage,
     HumanMessage,
@@ -25,21 +25,6 @@ from langchain_core.messages import (
 from langchain_groq import ChatGroq
 from tools.tavily_tool import tavily_search
 from tools.flight_tool import search_flights
-
-
-def get_database_url():
-    database_url = os.getenv("DATABASE_URL")
-
-    if not database_url:
-        raise ValueError(
-            "DATABASE_URL is missing. Please add your Render PostgreSQL External Database URL to .env"
-        )
-
-    if "sslmode=" not in database_url:
-        separator = "&" if "?" in database_url else "?"
-        database_url = f"{database_url}{separator}sslmode=require"
-
-    return database_url
 
 
 GROQ_API_KEY = os.getenv("GROQ_API_KEY")
@@ -87,7 +72,6 @@ def flight_agent(state: TravelState):
     }
 
 
-
 # =========================
 # Hotel Agent
 # =========================
@@ -103,8 +87,6 @@ def hotel_agent(state: TravelState):
         ],
         "llm_calls": state.get("llm_calls", 0) + 1
     }
-
-
 
 
 # =========================
@@ -137,7 +119,6 @@ Make the itinerary practical, budget-aware, and easy to follow.
         "messages": [response],
         "llm_calls": state.get("llm_calls", 0) + 1
     }
-
 
 
 # =========================
@@ -205,21 +186,15 @@ graph.add_edge("final_agent", END)
 
 
 # =========================
-# PostgreSQL Checkpointer
+# SQLite Checkpointer
 # =========================
-DATABASE_URL = get_database_url()
 
-_conn = psycopg.connect(
-    DATABASE_URL,
-    autocommit=True,
-    row_factory=dict_row
-)
+_conn = sqlite3.connect("tripmate.db", check_same_thread=False)
 
-checkpointer = PostgresSaver(_conn)
+checkpointer = SqliteSaver(_conn)
 checkpointer.setup()
 
 travel_graph = graph.compile(checkpointer=checkpointer)
-
 
 
 # =========================
